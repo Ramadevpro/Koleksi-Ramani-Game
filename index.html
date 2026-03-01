@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Meme Shooter Pro Mobile</title>
+<style>
+    body {
+        margin: 0;
+        overflow: hidden;
+        background: linear-gradient(#1a2a6c, #b21f1f, #fdbb2d);
+        font-family: sans-serif;
+        cursor: crosshair;
+        color: white;
+        touch-action: manipulation; /* Cegah zoom di HP */
+        user-select: none;         /* Cegah seleksi teks */
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    #hud {
+        position: absolute;
+        top: 10px; left: 10px;
+        background: rgba(0, 0, 0, 0.7);
+        padding: 10px;
+        border-radius: 8px;
+        font-size: 14px;
+        z-index: 10;
+        pointer-events: none;
+    }
+
+    .overlay {
+        position: fixed;
+        top: 0; left: 0;
+        width: 100%; height: 100%;
+        background: rgba(0,0,0,0.9);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        z-index: 100;
+        text-align: center;
+    }
+
+    .target {
+        position: absolute;
+        font-size: 60px;
+        user-select: none;
+        cursor: pointer;
+        animation: pop 0.2s ease-out;
+        z-index: 5;
+    }
+
+    @keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
+
+    .explode {
+        position: absolute;
+        font-size: 40px;
+        pointer-events: none;
+        animation: boom 0.4s forwards;
+    }
+
+    @keyframes boom { 100% { opacity: 0; transform: scale(2) translateY(-20px); } }
+
+    input, select, button {
+        padding: 12px; margin: 8px;
+        border-radius: 5px; border: none; font-size: 16px;
+    }
+
+    button { background: #ff9800; color: white; font-weight: bold; width: 200px; }
+
+    #countdown { font-size: 100px; font-weight: bold; }
+
+    table { margin-top: 15px; border-collapse: collapse; width: 250px; font-size: 14px; }
+    th, td { border-bottom: 1px solid #555; padding: 6px; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+    Pemain: <span id="displayName">-</span><br>
+    Skor: <span id="score">0</span> | Sisa Waktu: <span id="timer">30</span>
+</div>
+
+<div id="startMenu" class="overlay">
+    <h2>MEME SHOOTER</h2>
+    <input type="text" id="playerName" placeholder="Nama Kamu..." maxlength="10">
+    <select id="difficulty">
+        <option value="easy">Easy (Santai)</option>
+        <option value="medium" selected>Medium (Normal)</option>
+        <option value="hard">Hard (Pro!)</option>
+    </select>
+    <button onclick="prepareGame()">MULAI GAME</button>
+</div>
+
+<div id="countdownOverlay" class="overlay" style="display:none;">
+    <div id="countdown">3</div>
+</div>
+
+<div id="gameOver" class="overlay" style="display:none;">
+    <h2 style="color: #ff4444;">WAKTU HABIS!</h2>
+    <h3 id="finalScoreDisplay">Score: 0</h3>
+    <div style="max-height: 150px; overflow-y: auto;">
+        <h4>🏆 Top 5 Leaderboard</h4>
+        <table id="leaderboardTable">
+            <thead><tr><th>Nama</th><th>Skor</th></tr></thead>
+            <tbody id="leaderboardBody"></tbody>
+        </table>
+    </div>
+    <button onclick="location.reload()">Main Lagi</button>
+</div>
+
+<script>
+// --- AUDIO ENGINE (BEEP SINTETIS) ---
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function playSoundEffect(freq, type, dur, vol) {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + dur);
+}
+
+let score = 0, time = 30, playerName = "Player", spawnSpeed = 1000;
+let gameInterval, spawnInterval;
+const memes = ["🗿", "🤡", "🐸", "🧔‍♂️", "🤪"];
+
+function prepareGame() {
+    const input = document.getElementById("playerName").value;
+    if(!input) return alert("Isi nama dulu!");
+    playerName = input;
+    
+    const diff = document.getElementById("difficulty").value;
+    if(diff === "easy") spawnSpeed = 1100;
+    else if(diff === "medium") spawnSpeed = 800;
+    else if(diff === "hard") spawnSpeed = 500;
+
+    document.getElementById("startMenu").style.display = "none";
+    
+    // Countdown
+    let count = 3;
+    const ov = document.getElementById("countdownOverlay");
+    const cd = document.getElementById("countdown");
+    ov.style.display = "flex";
+    
+    const cdTimer = setInterval(() => {
+        playSoundEffect(440, "sine", 0.1, 0.1); // Tick sound
+        cd.innerText = count;
+        if(count === 0) {
+            cd.innerText = "GO!";
+            clearInterval(cdTimer);
+            setTimeout(() => {
+                ov.style.display = "none";
+                startGame();
+            }, 500);
+        }
+        count--;
+    }, 1000);
+}
+
+function startGame() {
+    document.getElementById("displayName").innerText = playerName;
+    gameInterval = setInterval(() => {
+        time--;
+        document.getElementById("timer").innerText = time;
+        if(time <= 0) endGame();
+    }, 1000);
+    spawnInterval = setInterval(spawn, spawnSpeed);
+}
+
+function spawn() {
+    const t = document.createElement("div");
+    t.className = "target";
+    t.textContent = memes[Math.floor(Math.random() * memes.length)];
+    const x = Math.random() * (window.innerWidth - 70);
+    const y = 80 + Math.random() * (window.innerHeight - 150);
+    t.style.left = x + "px";
+    t.style.top = y + "px";
+
+    t.addEventListener('touchstart', (e) => { e.preventDefault(); handleHit(t, x, y); });
+    t.onclick = () => handleHit(t, x, y);
+
+    document.body.appendChild(t);
+    setTimeout(() => { if(t.parentNode) t.remove(); }, spawnSpeed * 1.8);
+}
+
+function handleHit(t, x, y) {
+    if(!t.parentNode) return;
+    score += 10;
+    playSoundEffect(880, "square", 0.1, 0.05); // Hit sound
+    document.getElementById("score").innerText = score;
+    const e = document.createElement("div");
+    e.className = "explode"; e.textContent = "💥";
+    e.style.left = x + "px"; e.style.top = y + "px";
+    document.body.appendChild(e);
+    setTimeout(() => e.remove(), 400);
+    t.remove();
+}
+
+function endGame() {
+    clearInterval(gameInterval);
+    clearInterval(spawnInterval);
+    document.querySelectorAll(".target").forEach(t => t.remove());
+    
+    // Simpan Leaderboard
+    let lb = JSON.parse(localStorage.getItem("memeLB")) || [];
+    lb.push({ n: playerName, s: score });
+    lb.sort((a, b) => b.s - a.s);
+    lb = lb.slice(0, 5);
+    localStorage.setItem("memeLB", JSON.stringify(lb));
+
+    // Tampilkan Leaderboard
+    const tbody = document.getElementById("leaderboardBody");
+    tbody.innerHTML = lb.map(i => `<tr><td>${i.n}</td><td>${i.s}</td></tr>`).join("");
+    
+    document.getElementById("finalScoreDisplay").innerText = "Skor Kamu: " + score;
+    document.getElementById("gameOver").style.display = "flex";
+}
+</script>
+</body>
+</html>
